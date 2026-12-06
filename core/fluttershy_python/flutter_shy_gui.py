@@ -56,7 +56,7 @@ def _ensure_dependencies():
 _ensure_dependencies()
 
 import numpy as np
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -108,6 +108,10 @@ class FlutterShyGUI(QMainWindow):
             < 128
         )
         self.dark_mode = self._system_dark
+        self._auto_calc_timer = QTimer(self)
+        self._auto_calc_timer.setSingleShot(True)
+        self._auto_calc_timer.setInterval(150)
+        self._auto_calc_timer.timeout.connect(self.calculate)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self._build_input_panel())
@@ -407,6 +411,13 @@ class FlutterShyGUI(QMainWindow):
         self.detailed_groups = [ork, air, flight, fp]
         lay.addStretch(1)
 
+        for spin in panel.findChildren(QDoubleSpinBox):
+            spin.editingFinished.connect(self._queue_auto_calculate)
+            spin.valueChanged.connect(self._queue_auto_calculate)
+        for spin in panel.findChildren(QSpinBox):
+            spin.editingFinished.connect(self._queue_auto_calculate)
+            spin.valueChanged.connect(self._queue_auto_calculate)
+
         scroll.setWidget(panel)
         return scroll
 
@@ -511,6 +522,9 @@ class FlutterShyGUI(QMainWindow):
         self._apply_unit_system()
         self._apply_theme()
         return panel
+
+    def _queue_auto_calculate(self, *_args):
+        self._auto_calc_timer.start()
 
     def _apply_simplified_view(self, *_args):
         simplified = self.simplified_toggle.isChecked()
@@ -1158,6 +1172,15 @@ class FlutterShyGUI(QMainWindow):
         return self._synthetic_flight()
 
     def calculate(self):
+        if hasattr(self, "_auto_calc_timer"):
+            self._auto_calc_timer.stop()
+        # Commit any text still being edited in a spin box before reading it.
+        # This also makes focus-out edits consistent on Windows.
+        for spin in self.findChildren(QDoubleSpinBox):
+            spin.interpretText()
+        for spin in self.findChildren(QSpinBox):
+            spin.interpretText()
+
         material = self._effective_material()
         if material is None:
             QMessageBox.critical(self, "Error", "Unknown material.")

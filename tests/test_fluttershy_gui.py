@@ -13,6 +13,7 @@ CORE = os.path.join(ROOT, "core")
 if CORE not in sys.path:
     sys.path.insert(0, CORE)
 
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from flutter_adapter import DEFAULT_MATERIALS  # noqa: E402
@@ -91,6 +92,20 @@ def main():
     assert "QMainWindow" in QApplication.instance().styleSheet()
     win.dark_mode_toggle.setChecked(initial_dark)
     app.processEvents()
+
+    # Editing a value and reverting it must restore the same result. The
+    # debounced auto-calculation is what keeps the displayed result current.
+    original_fs = win.last_result["min_safety_factor"]
+    original_v = win.simple_max_velocity.value()
+    win.simple_max_velocity.setValue(original_v + 100.0)
+    QTest.qWait(250)
+    app.processEvents()
+    changed_fs = win.last_result["min_safety_factor"]
+    assert changed_fs != original_fs
+    win.simple_max_velocity.setValue(original_v)
+    QTest.qWait(250)
+    app.processEvents()
+    assert abs(win.last_result["min_safety_factor"] - original_fs) < 1e-12
 
     g10 = DEFAULT_MATERIALS["g10_fr4"]
     assert abs(

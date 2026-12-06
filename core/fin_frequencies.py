@@ -454,6 +454,22 @@ def rayleigh_ritz_frequencies(
     return f_bend, f_torsion
 
 
+RR_SWEEP_THRESHOLD_DEG = 60.0
+
+
+def sweep_angle_deg(fin_props: dict) -> float:
+    """Return the leading-edge sweep angle in degrees.
+
+    The input is the leading-edge sweep *length* and the semi-span, so the
+    angle is atan(sweep / span).  Forward sweep is treated as a magnitude.
+    """
+    span = abs(float(fin_props.get("span", 0.0) or 0.0))
+    sweep = abs(float(fin_props.get("sweep", 0.0) or 0.0))
+    if span <= 0.0:
+        return 0.0
+    return float(np.degrees(np.arctan2(sweep, span)))
+
+
 def compute_fin_frequencies(
     fin_props: dict,
     e_mod: float,
@@ -463,14 +479,22 @@ def compute_fin_frequencies(
     root_spring: Optional[float] = None,
     joint: Optional[JointProperties] = None,
 ) -> tuple[float, float]:
-    """Return (bending, torsion) frequencies in rad/s."""
+    """Return (bending, torsion) frequencies in rad/s.
+
+    The Rayleigh-Ritz model is selected only for leading-edge sweep angles
+    above 60 degrees.  Below that threshold an explicit Rayleigh-Ritz request
+    falls back to the transfer model; the user can still call
+    ``rayleigh_ritz_frequencies`` directly for diagnostics.
+    """
     if model == "simple":
         return simple_frequencies(fin_props, e_mod, g_mod, rho)
 
     if model in ("rayleigh-ritz", "rayleigh_ritz", "rayleighritz"):
-        return rayleigh_ritz_frequencies(
-            fin_props, e_mod, g_mod, rho
-        )
+        if sweep_angle_deg(fin_props) > RR_SWEEP_THRESHOLD_DEG:
+            return rayleigh_ritz_frequencies(
+                fin_props, e_mod, g_mod, rho
+            )
+        model = "transfer"
 
     if model != "transfer":
         raise ValueError(f"Unknown frequency model: {model}")

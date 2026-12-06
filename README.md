@@ -11,7 +11,8 @@ desktop GUI.
 
 - Subsonic Theodorsen / TR496 / TR685 and supersonic Kearns methods
 - Fin bending and torsion frequency models, including a swept-plate
-  Rayleigh-Ritz solver with a rigidly clamped root
+  Rayleigh-Ritz solver with a rigidly clamped root, automatically used only
+  above 60° leading-edge sweep
 - Simplified GUI with max velocity, burnout altitude, and launch elevation
 - Linear velocity ramp from 0 AGL to burnout altitude
 - OpenRocket `.ork` geometry, material, and packaged-flight burnout import

@@ -394,7 +394,8 @@ class FlutterShyGUI(QMainWindow):
         self.freq_model.setToolTip(
             "transfer: variable-property transfer matrix; "
             "simple: uniform cantilever formulas; "
-            "rayleigh-ritz: swept-plate bending + torsion with clamped root."
+            "rayleigh-ritz: swept-plate bending + torsion with clamped root, "
+            "used only above 60 deg leading-edge sweep (otherwise transfer)."
         )
         self.subsonic_corr = QComboBox()
         self.subsonic_corr.addItems(["none", "tr685", "mat1", "mat2", "kearns"])

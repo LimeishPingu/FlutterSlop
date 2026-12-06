@@ -36,6 +36,9 @@ def main():
     assert not win.canvas.isVisible()
     assert win.unit_toggle.currentIndex() == 1
     assert abs(win.simple_elevation.value() - 2920.0) < 1e-9
+    assert "rayleigh-ritz" in [
+        win.freq_model.itemText(i) for i in range(win.freq_model.count())
+    ]
 
     time, mach, velocity, agl = win._simplified_flight()
     assert len(time) == len(mach) == len(velocity) == len(agl)

@@ -388,7 +388,14 @@ class FlutterShyGUI(QMainWindow):
         self.g_alpha = self._spin(0.0, 0.5, 0.005, 4, 0.001)
         self.mach_gate = self._spin(1.0, 3.0, 1.01, 3, 0.01)
         self.freq_model = QComboBox()
-        self.freq_model.addItems(["transfer", "simple"])
+        self.freq_model.addItems([
+            "transfer", "simple", "rayleigh-ritz",
+        ])
+        self.freq_model.setToolTip(
+            "transfer: variable-property transfer matrix; "
+            "simple: uniform cantilever formulas; "
+            "rayleigh-ritz: swept-plate bending + torsion with clamped root."
+        )
         self.subsonic_corr = QComboBox()
         self.subsonic_corr.addItems(["none", "tr685", "mat1", "mat2", "kearns"])
         for i, (label, w) in enumerate([

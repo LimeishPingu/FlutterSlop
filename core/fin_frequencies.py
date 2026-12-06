@@ -2,13 +2,17 @@
 """
 Fin bending and torsion frequency estimates.
 
-Two models are provided:
+Models provided:
 
-  simple   - uniform cantilever formulas using the average chord
-  transfer - variable-property transfer matrix for bending and a Rayleigh
-             quotient for torsion, with an optional root rotational spring
+  simple        - uniform cantilever formulas using the average chord
+  transfer      - variable-property transfer matrix for bending and a
+                  Rayleigh quotient for torsion, with an optional root spring
+  rayleigh-ritz - two-dimensional swept-plate Rayleigh-Ritz bending model
+                  plus a one-dimensional Rayleigh-Ritz torsion model.  The
+                  fin root is rigidly clamped.
 
-The transfer model uses a rectangular section approximation:
+The transfer and Rayleigh-Ritz models use a rectangular section
+approximation:
     I(y) = c(y) t^3 / 12
     J(y) = c(y) t^3 / 3
     m(y) = rho c(y) t
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from scipy.linalg import eigh
 from scipy.optimize import brentq
 
 
@@ -221,6 +226,234 @@ def torsion_frequency_rayleigh(
     return float(np.sqrt(num / den))
 
 
+def _rayleigh_ritz_bending(
+    fin_props: dict,
+    e_mod: float,
+    rho: float,
+    nu: float,
+    n_span: int = 5,
+    n_chord: int = 4,
+    n_gauss: int = 8,
+) -> float:
+    """First bending frequency of a swept cantilever plate.
+
+    A rectangular computational domain is mapped to the swept trapezoidal
+    planform:
+        x(q, r) = sweep*r + q*chord(r),  y = span*r
+    where q is chord fraction and r is span fraction.  The root (r=0) is
+    clamped, so every basis function has value and spanwise slope zero there.
+    The classical thin-plate bending energy is integrated with Gauss
+    quadrature and the resulting generalized eigenproblem is solved.
+    """
+    span = float(fin_props["span"])
+    root_chord = float(fin_props["cr"])
+    tip_chord = float(fin_props["ct"])
+    thickness = float(fin_props["thickness"])
+    sweep = float(fin_props.get("sweep", 0.0) or 0.0)
+    if span <= 0.0 or thickness <= 0.0:
+        return float("nan")
+
+    plate_d = e_mod * thickness**3 / (12.0 * (1.0 - nu * nu))
+    chord_slope = tip_chord - root_chord
+    basis = [
+        (p, m)
+        for p in range(2, n_span + 2)
+        for m in range(n_chord)
+    ]
+    n_basis = len(basis)
+    stiffness = np.zeros((n_basis, n_basis))
+    mass = np.zeros((n_basis, n_basis))
+
+    gx, gw = np.polynomial.legendre.leggauss(n_gauss)
+    qs = 0.5 * (gx + 1.0)
+    ws = 0.5 * gw
+
+    def derivatives(p, m, r, q):
+        rp = r**p
+        qm = q**m
+        w = rp * qm
+        w_q = 0.0 if m == 0 else rp * m * q ** (m - 1)
+        w_r = p * r ** (p - 1) * qm
+        w_qq = 0.0 if m < 2 else rp * m * (m - 1) * q ** (m - 2)
+        w_qr = (
+            0.0
+            if p == 0 or m == 0
+            else p * r ** (p - 1) * m * q ** (m - 1)
+        )
+        w_rr = (
+            0.0
+            if p < 2
+            else p * (p - 1) * r ** (p - 2) * qm
+        )
+        return w, w_q, w_r, w_qq, w_qr, w_rr
+
+    for i, (p1, m1) in enumerate(basis):
+        for j in range(i, n_basis):
+            p2, m2 = basis[j]
+            k_sum = 0.0
+            m_sum = 0.0
+            for r, wr in zip(qs, ws):
+                chord = root_chord + chord_slope * r
+                if chord <= 0.0:
+                    continue
+                jacobian = span * chord
+                x_r = sweep + r * chord_slope
+                for q, wq in zip(qs, ws):
+                    w1, q1, r1, qq1, qr1, rr1 = derivatives(
+                        p1, m1, r, q
+                    )
+                    w2, q2, r2, qq2, qr2, rr2 = derivatives(
+                        p2, m2, r, q
+                    )
+                    wx1 = q1 / chord
+                    wx2 = q2 / chord
+                    wxx1 = qq1 / chord**2
+                    wxx2 = qq2 / chord**2
+                    wxy1 = (
+                        qr1 - chord_slope * wx1 - chord * wxx1 * x_r
+                    ) / (chord * span)
+                    wxy2 = (
+                        qr2 - chord_slope * wx2 - chord * wxx2 * x_r
+                    ) / (chord * span)
+                    wyy1 = (
+                        rr1
+                        - wxx1 * x_r**2
+                        - 2.0 * wxy1 * span * x_r
+                    ) / span**2
+                    wyy2 = (
+                        rr2
+                        - wxx2 * x_r**2
+                        - 2.0 * wxy2 * span * x_r
+                    ) / span**2
+                    bending = (
+                        wxx1 * wxx2
+                        + wyy1 * wyy2
+                        + nu * (wxx1 * wyy2 + wxx2 * wyy1)
+                        + 2.0 * (1.0 - nu) * wxy1 * wxy2
+                    )
+                    k_sum += wq * wr * jacobian * bending
+                    m_sum += wq * wr * jacobian * w1 * w2
+            stiffness[i, j] = stiffness[j, i] = plate_d * k_sum
+            mass[i, j] = mass[j, i] = rho * thickness * m_sum
+
+    try:
+        eigenvalues = eigh(
+            stiffness, mass, eigvals_only=True, subset_by_index=[0, 0]
+        )
+    except Exception:
+        return float("nan")
+    if len(eigenvalues) == 0 or not np.isfinite(eigenvalues[0]):
+        return float("nan")
+    return float(np.sqrt(max(float(eigenvalues[0]), 0.0)))
+
+
+def _rayleigh_ritz_torsion(
+    fin_props: dict,
+    g_mod: float,
+    rho: float,
+    n_modes: int = 6,
+    n_gauss: int = 12,
+) -> float:
+    """First torsion frequency of a clamped-root swept fin.
+
+    The spanwise coordinate follows the swept elastic axis.  Twist is
+    represented by clamped-free sine modes in the normalized axis coordinate;
+    the generalized eigenproblem uses the Saint-Venant torsional stiffness GJ
+    and the section polar inertia.
+    """
+    span = float(fin_props["span"])
+    root_chord = float(fin_props["cr"])
+    tip_chord = float(fin_props["ct"])
+    thickness = float(fin_props["thickness"])
+    sweep = float(fin_props.get("sweep", 0.0) or 0.0)
+    length = float(np.hypot(span, sweep))
+    if length <= 0.0 or thickness <= 0.0 or g_mod <= 0.0:
+        return float("nan")
+
+    chord_slope = tip_chord - root_chord
+    stiffness = np.zeros((n_modes, n_modes))
+    inertia = np.zeros((n_modes, n_modes))
+
+    gx, gw = np.polynomial.legendre.leggauss(n_gauss)
+    rs = 0.5 * (gx + 1.0)
+    ws = 0.5 * gw
+    for i in range(n_modes):
+        p = 2 * i + 1
+        for j in range(i, n_modes):
+            q = 2 * j + 1
+            k_sum = 0.0
+            m_sum = 0.0
+            for r, w in zip(rs, ws):
+                chord = root_chord + chord_slope * r
+                if chord <= 0.0:
+                    continue
+                gj = g_mod * chord * thickness**3 / 3.0
+                polar = (
+                    rho
+                    * chord
+                    * thickness
+                    * (chord * chord + thickness * thickness)
+                    / 12.0
+                )
+                dz = length * w
+                # Clamped-free sine modes; derivative is with respect to
+                # physical arc length z.
+                angle_i = p * np.pi * r / 2.0
+                angle_j = q * np.pi * r / 2.0
+                phi_i = np.sin(angle_i)
+                phi_j = np.sin(angle_j)
+                dphi_i = p * np.pi / (2.0 * length) * np.cos(angle_i)
+                dphi_j = q * np.pi / (2.0 * length) * np.cos(angle_j)
+                k_sum += dz * gj * dphi_i * dphi_j
+                m_sum += dz * polar * phi_i * phi_j
+            stiffness[i, j] = stiffness[j, i] = k_sum
+            inertia[i, j] = inertia[j, i] = m_sum
+
+    try:
+        eigenvalues = eigh(
+            stiffness, inertia, eigvals_only=True, subset_by_index=[0, 0]
+        )
+    except Exception:
+        return float("nan")
+    if len(eigenvalues) == 0 or not np.isfinite(eigenvalues[0]):
+        return float("nan")
+    return float(np.sqrt(max(float(eigenvalues[0]), 0.0)))
+
+
+def rayleigh_ritz_frequencies(
+    fin_props: dict,
+    e_mod: float,
+    g_mod: float,
+    rho: float,
+    n_span: int = 5,
+    n_chord: int = 4,
+    n_gauss: int = 8,
+) -> tuple[float, float]:
+    """Return clamped-root swept-fin (bending, torsion) frequencies in rad/s.
+
+    Bending uses a two-dimensional Rayleigh-Ritz plate model over the swept
+    planform; torsion uses a one-dimensional Rayleigh-Ritz model along the
+    swept elastic axis.  Both roots are rigidly clamped.  The model assumes a
+    solid, isotropic, constant-thickness fin and is intended as an engineering
+    estimate for highly swept planforms where the unswept beam models are
+    weakest.
+    """
+    if e_mod <= 0.0 or rho <= 0.0:
+        return float("nan"), float("nan")
+    if g_mod <= 0.0:
+        g_mod = e_mod / (2.0 * 1.3)
+    nu = e_mod / (2.0 * g_mod) - 1.0
+    nu = float(np.clip(nu, 0.0, 0.49))
+    f_bend = _rayleigh_ritz_bending(
+        fin_props, e_mod, rho, nu, n_span=n_span, n_chord=n_chord,
+        n_gauss=n_gauss,
+    )
+    f_torsion = _rayleigh_ritz_torsion(
+        fin_props, g_mod, rho, n_gauss=max(n_gauss * 2, 12)
+    )
+    return f_bend, f_torsion
+
+
 def compute_fin_frequencies(
     fin_props: dict,
     e_mod: float,
@@ -233,6 +466,11 @@ def compute_fin_frequencies(
     """Return (bending, torsion) frequencies in rad/s."""
     if model == "simple":
         return simple_frequencies(fin_props, e_mod, g_mod, rho)
+
+    if model in ("rayleigh-ritz", "rayleigh_ritz", "rayleighritz"):
+        return rayleigh_ritz_frequencies(
+            fin_props, e_mod, g_mod, rho
+        )
 
     if model != "transfer":
         raise ValueError(f"Unknown frequency model: {model}")

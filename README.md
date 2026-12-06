@@ -11,8 +11,7 @@ desktop GUI.
 
 - Subsonic Theodorsen / TR496 / TR685 and supersonic Kearns methods
 - Fin bending and torsion frequency models, including a swept-plate
-  Rayleigh-Ritz solver with a rigidly clamped root, automatically used only
-  above 60° leading-edge sweep
+  Rayleigh-Ritz solver with a rigidly clamped root
 - Simplified GUI with max velocity, burnout altitude, and launch elevation
 - Linear velocity ramp from 0 AGL to burnout altitude
 - OpenRocket `.ork` geometry, material, and packaged-flight burnout import
@@ -100,13 +99,10 @@ The executable is written to `dist/FlutterShy` or `dist/FlutterShy.exe`.
 ## Material data note
 
 The material presets in `core/flutter_adapter.py` are representative
-screening values, not certified allowables. Composite presets apply a
-**0.7× knockdown** to the isotropic shear estimate
-`G = E/[2(1 + ν)]` unless an explicit shear modulus is supplied. Printed
-thermoplastics and composite laminates are anisotropic and depend on print
-orientation, infill, layup, moisture, and temperature. For design-critical
-fins, enter measured or datasheet properties for the actual material and load
-direction.
+screening values, not certified allowables. Printed thermoplastics and
+composite laminates are anisotropic and depend on print orientation, infill,
+layup, moisture, and temperature. For design-critical fins, enter measured or
+datasheet properties for the actual material and load direction.
 
 ## Attribution
 

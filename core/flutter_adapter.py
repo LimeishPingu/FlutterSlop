@@ -35,7 +35,6 @@ class FinMaterial:
     youngs_modulus_pa: float
     density_kg_m3: float
     poisson_ratio: float = 0.30
-    shear_knockdown: float = 1.0
     shear_modulus_pa: Optional[float] = None
     flexural_strength_pa: Optional[float] = None
 
@@ -43,41 +42,33 @@ class FinMaterial:
     def shear_modulus(self) -> float:
         if self.shear_modulus_pa is not None:
             return self.shear_modulus_pa
-        return (
-            self.shear_knockdown
-            * self.youngs_modulus_pa
-            / (2.0 * (1.0 + self.poisson_ratio))
-        )
+        return self.youngs_modulus_pa / (2.0 * (1.0 + self.poisson_ratio))
 
 
 # Typical bulk/effective properties.  FDM parts are strongly anisotropic and
-# infill-dependent; treat these as screening values, not allowables.  Composite
-# presets apply a 0.7 shear knockdown to the isotropic E/[2(1+nu)] estimate.
-# For critical fins, replace E/G and strength with measured print-direction data.
+# infill-dependent; treat these as screening values, not allowables.  For
+# critical fins, replace E/G and strength with measured print-direction data.
 DEFAULT_MATERIALS = {
     "g10_fr4": FinMaterial(
-        "G10/FR4", 20.0e9, 1850.0, 0.30,
-        shear_knockdown=0.7, flexural_strength_pa=300.0e6
+        "G10/FR4", 20.0e9, 1850.0, 0.30, flexural_strength_pa=300.0e6
     ),
     "fiberglass": FinMaterial(
         "Fiberglass composite", 20.0e9, 1850.0, 0.30,
-        shear_knockdown=0.7, flexural_strength_pa=250.0e6
+        flexural_strength_pa=250.0e6
     ),
     "carbon_fiber": FinMaterial(
         "Carbon fiber composite", 70.0e9, 1600.0, 0.30,
-        shear_knockdown=0.7, flexural_strength_pa=600.0e6
+        flexural_strength_pa=600.0e6
     ),
     "aluminum_6061": FinMaterial(
         "Aluminum 6061-T6", 68.9e9, 2700.0, 0.33,
         flexural_strength_pa=275.0e6
     ),
     "plywood": FinMaterial(
-        "Plywood", 8.0e9, 680.0, 0.30,
-        shear_knockdown=0.7, flexural_strength_pa=60.0e6
+        "Plywood", 8.0e9, 680.0, 0.30, flexural_strength_pa=60.0e6
     ),
     "balsa": FinMaterial(
-        "Balsa", 3.0e9, 170.0, 0.30,
-        shear_knockdown=0.7, flexural_strength_pa=20.0e6
+        "Balsa", 3.0e9, 170.0, 0.30, flexural_strength_pa=20.0e6
     ),
     # Fused-filament / resin 3D-print materials.
     "pla": FinMaterial(
@@ -106,15 +97,15 @@ DEFAULT_MATERIALS = {
     ),
     "cf_pla": FinMaterial(
         "Carbon-fiber PLA", 6.0e9, 1250.0, 0.35,
-        shear_knockdown=0.7, flexural_strength_pa=100.0e6
+        flexural_strength_pa=100.0e6
     ),
     "cf_petg": FinMaterial(
         "Carbon-fiber PETG", 5.0e9, 1300.0, 0.35,
-        shear_knockdown=0.7, flexural_strength_pa=90.0e6
+        flexural_strength_pa=90.0e6
     ),
     "glass_petg": FinMaterial(
         "Glass-filled PETG", 3.5e9, 1350.0, 0.35,
-        shear_knockdown=0.7, flexural_strength_pa=75.0e6
+        flexural_strength_pa=75.0e6
     ),
     "polypropylene": FinMaterial(
         "Polypropylene", 1.5e9, 900.0, 0.42,
@@ -263,7 +254,7 @@ def compute_fin_flutter(
             fin["freq_h"] = float(bending_freq_rad_s)
         if torsion_freq_rad_s is not None:
             fin["freq_alpha"] = float(torsion_freq_rad_s)
-    else:
+    elif frequency_model != "simple":
         fh, fa = compute_fin_frequencies(
             fin_props,
             material.youngs_modulus_pa,
@@ -272,7 +263,6 @@ def compute_fin_flutter(
             model=frequency_model,
             root_spring=root_spring_stiffness,
             joint=joint_properties,
-            poisson=material.poisson_ratio,
         )
         fin["freq_h"] = fh
         fin["freq_alpha"] = fa

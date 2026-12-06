@@ -428,7 +428,6 @@ def rayleigh_ritz_frequencies(
     n_span: int = 5,
     n_chord: int = 4,
     n_gauss: int = 8,
-    poisson: Optional[float] = None,
 ) -> tuple[float, float]:
     """Return clamped-root swept-fin (bending, torsion) frequencies in rad/s.
 
@@ -443,10 +442,7 @@ def rayleigh_ritz_frequencies(
         return float("nan"), float("nan")
     if g_mod <= 0.0:
         g_mod = e_mod / (2.0 * 1.3)
-    if poisson is None:
-        nu = e_mod / (2.0 * g_mod) - 1.0
-    else:
-        nu = float(poisson)
+    nu = e_mod / (2.0 * g_mod) - 1.0
     nu = float(np.clip(nu, 0.0, 0.49))
     f_bend = _rayleigh_ritz_bending(
         fin_props, e_mod, rho, nu, n_span=n_span, n_chord=n_chord,
@@ -458,22 +454,6 @@ def rayleigh_ritz_frequencies(
     return f_bend, f_torsion
 
 
-RR_SWEEP_THRESHOLD_DEG = 60.0
-
-
-def sweep_angle_deg(fin_props: dict) -> float:
-    """Return the leading-edge sweep angle in degrees.
-
-    The input is the leading-edge sweep *length* and the semi-span, so the
-    angle is atan(sweep / span).  Forward sweep is treated as a magnitude.
-    """
-    span = abs(float(fin_props.get("span", 0.0) or 0.0))
-    sweep = abs(float(fin_props.get("sweep", 0.0) or 0.0))
-    if span <= 0.0:
-        return 0.0
-    return float(np.degrees(np.arctan2(sweep, span)))
-
-
 def compute_fin_frequencies(
     fin_props: dict,
     e_mod: float,
@@ -482,24 +462,15 @@ def compute_fin_frequencies(
     model: str = "simple",
     root_spring: Optional[float] = None,
     joint: Optional[JointProperties] = None,
-    poisson: Optional[float] = None,
 ) -> tuple[float, float]:
-    """Return (bending, torsion) frequencies in rad/s.
-
-    The Rayleigh-Ritz model is selected only for leading-edge sweep angles
-    above 60 degrees.  Below that threshold an explicit Rayleigh-Ritz request
-    falls back to the transfer model; the user can still call
-    ``rayleigh_ritz_frequencies`` directly for diagnostics.
-    """
+    """Return (bending, torsion) frequencies in rad/s."""
     if model == "simple":
         return simple_frequencies(fin_props, e_mod, g_mod, rho)
 
     if model in ("rayleigh-ritz", "rayleigh_ritz", "rayleighritz"):
-        if sweep_angle_deg(fin_props) > RR_SWEEP_THRESHOLD_DEG:
-            return rayleigh_ritz_frequencies(
-                fin_props, e_mod, g_mod, rho, poisson=poisson
-            )
-        model = "transfer"
+        return rayleigh_ritz_frequencies(
+            fin_props, e_mod, g_mod, rho
+        )
 
     if model != "transfer":
         raise ValueError(f"Unknown frequency model: {model}")

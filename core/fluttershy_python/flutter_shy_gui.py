@@ -394,8 +394,7 @@ class FlutterShyGUI(QMainWindow):
         self.freq_model.setToolTip(
             "transfer: variable-property transfer matrix; "
             "simple: uniform cantilever formulas; "
-            "rayleigh-ritz: swept-plate bending + torsion with clamped root, "
-            "used only above 60 deg leading-edge sweep (otherwise transfer)."
+            "rayleigh-ritz: swept-plate bending + torsion with clamped root."
         )
         self.subsonic_corr = QComboBox()
         self.subsonic_corr.addItems(["none", "tr685", "mat1", "mat2", "kearns"])
@@ -988,15 +987,9 @@ class FlutterShyGUI(QMainWindow):
         density_text = (
             f"{density:.4f}" if self.imperial else f"{density:.0f}"
         )
-        effective = self._effective_material()
-        shear_text = (
-            f"{self._modulus_to_display(effective.shear_modulus):.3f}"
-            if effective is not None else "--"
-        )
         self.material_props.setText(
             f"{material.name}: E = {self.youngs_modulus.value():.3f} "
             f"{self._modulus_unit}, "
-            f"G = {shear_text} {self._modulus_unit}, "
             f"ν = {self.poisson_ratio.value():.3f}, "
             f"ρ = {density_text} {self._density_unit}{suffix}"
         )

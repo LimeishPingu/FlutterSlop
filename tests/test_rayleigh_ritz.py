@@ -13,10 +13,8 @@ if CORE not in sys.path:
     sys.path.insert(0, CORE)
 
 from fin_frequencies import (  # noqa: E402
-    RR_SWEEP_THRESHOLD_DEG,
     compute_fin_frequencies,
     rayleigh_ritz_frequencies,
-    sweep_angle_deg,
 )
 
 
@@ -39,7 +37,6 @@ def main():
     assert math.isfinite(torsion) and torsion > 0.0
 
     swept = dict(base, sweep=0.15)
-    assert sweep_angle_deg(swept) > RR_SWEEP_THRESHOLD_DEG
     bend_swept, torsion_swept = rayleigh_ritz_frequencies(
         swept, e_mod, g_mod, rho
     )
@@ -53,17 +50,6 @@ def main():
     )
     assert abs(through_api[0] - bend_swept) < 1e-9
     assert abs(through_api[1] - torsion_swept) < 1e-9
-
-    below_threshold = dict(base, sweep=0.04)
-    assert sweep_angle_deg(below_threshold) < RR_SWEEP_THRESHOLD_DEG
-    transfer = compute_fin_frequencies(
-        below_threshold, e_mod, g_mod, rho, model="transfer"
-    )
-    fallback = compute_fin_frequencies(
-        below_threshold, e_mod, g_mod, rho, model="rayleigh-ritz"
-    )
-    assert abs(transfer[0] - fallback[0]) < 1e-12
-    assert abs(transfer[1] - fallback[1]) < 1e-12
 
     print(
         "Rayleigh-Ritz: OK "

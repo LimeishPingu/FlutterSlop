@@ -116,10 +116,6 @@ def main():
         - win._modulus_to_display(g10.youngs_modulus_pa)
     ) < 1e-3
     assert abs(win.poisson_ratio.value() - g10.poisson_ratio) < 1e-9
-    assert abs(
-        g10.shear_modulus
-        - 0.7 * g10.youngs_modulus_pa / (2.0 * (1.0 + g10.poisson_ratio))
-    ) < 1e-6
 
     for key, material in DEFAULT_MATERIALS.items():
         win.material.setCurrentIndex(win.material.findData(key))

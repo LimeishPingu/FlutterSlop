@@ -428,6 +428,7 @@ def rayleigh_ritz_frequencies(
     n_span: int = 5,
     n_chord: int = 4,
     n_gauss: int = 8,
+    poisson: Optional[float] = None,
 ) -> tuple[float, float]:
     """Return clamped-root swept-fin (bending, torsion) frequencies in rad/s.
 
@@ -442,7 +443,10 @@ def rayleigh_ritz_frequencies(
         return float("nan"), float("nan")
     if g_mod <= 0.0:
         g_mod = e_mod / (2.0 * 1.3)
-    nu = e_mod / (2.0 * g_mod) - 1.0
+    if poisson is None:
+        nu = e_mod / (2.0 * g_mod) - 1.0
+    else:
+        nu = float(poisson)
     nu = float(np.clip(nu, 0.0, 0.49))
     f_bend = _rayleigh_ritz_bending(
         fin_props, e_mod, rho, nu, n_span=n_span, n_chord=n_chord,
@@ -478,6 +482,7 @@ def compute_fin_frequencies(
     model: str = "simple",
     root_spring: Optional[float] = None,
     joint: Optional[JointProperties] = None,
+    poisson: Optional[float] = None,
 ) -> tuple[float, float]:
     """Return (bending, torsion) frequencies in rad/s.
 
@@ -492,7 +497,7 @@ def compute_fin_frequencies(
     if model in ("rayleigh-ritz", "rayleigh_ritz", "rayleighritz"):
         if sweep_angle_deg(fin_props) > RR_SWEEP_THRESHOLD_DEG:
             return rayleigh_ritz_frequencies(
-                fin_props, e_mod, g_mod, rho
+                fin_props, e_mod, g_mod, rho, poisson=poisson
             )
         model = "transfer"
 

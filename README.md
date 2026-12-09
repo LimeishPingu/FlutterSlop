@@ -16,6 +16,8 @@ desktop GUI.
 - Linear velocity ramp from 0 AGL to burnout altitude
 - OpenRocket `.ork` geometry, material, and packaged-flight burnout import
   with popup selection when multiple fin sets or simulation results are present
+- Freeform OpenRocket fins are reduced to an equivalent trapezoid for the
+  flutter solver
 - Metric/imperial unit toggle for flight values, fin dimensions, and material
   properties
 - Light/dark interface theme toggle

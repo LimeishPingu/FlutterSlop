@@ -106,6 +106,7 @@ class FlutterShyGUI(QMainWindow):
         self._ork_burnout_time_s = None
         self._ork_filename = None
         self._ork_fin_name = None
+        self._ork_fin_shape = None
         self._ork_simulation_name = None
         self._system_dark = (
             self.palette().color(QPalette.ColorRole.Window).lightness()
@@ -1063,16 +1064,22 @@ class FlutterShyGUI(QMainWindow):
         source = self._ork_filename
         if self._ork_fin_name:
             source += f" — {self._ork_fin_name}"
+        shape_note = (
+            " · freeform equivalent"
+            if self._ork_fin_shape == "freeform" else ""
+        )
         self.ork_info.setText(
             f"{source} — "
             f"cr {self.cr.value():.4f} {unit} · "
             f"span {self.span.value():.4f} {unit} · "
             f"t {self.thickness.value():.4f} {unit}"
+            f"{shape_note}"
         )
         self.simple_ork_info.setText(
             f"{source} — "
             f"span {self.span.value():.4f} {unit} · "
             f"t {self.thickness.value():.4f} {unit}"
+            f"{shape_note}"
         )
 
     def _select_ork_fin_set(self, fins):
@@ -1082,10 +1089,13 @@ class FlutterShyGUI(QMainWindow):
         for i, fin in enumerate(fins):
             name = fin.get("name") or f"Fin set {i + 1}"
             span = self._fin_length_to_display(float(fin["span"]))
+            shape = (
+                ", freeform" if fin.get("shape") == "freeform" else ""
+            )
             labels.append(
                 f"{i + 1}: {name} — span {span:.3f} "
                 f"{self._fin_length_unit}, "
-                f"{int(fin['fin_count'])} fins"
+                f"{int(fin['fin_count'])} fins{shape}"
             )
         selected, ok = QInputDialog.getItem(
             self,
@@ -1174,6 +1184,7 @@ class FlutterShyGUI(QMainWindow):
 
         self._ork_filename = os.path.basename(path)
         self._ork_fin_name = fin.get("name")
+        self._ork_fin_shape = fin.get("shape")
         self._ork_simulation_name = simulation_name
         self._update_ork_info_text()
         self._ork_burnout_m = None

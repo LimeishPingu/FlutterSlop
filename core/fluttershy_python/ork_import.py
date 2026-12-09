@@ -8,6 +8,10 @@ An ``.ork`` file is a ZIP archive that contains an XML payload
 (``rocket.ork`` or ``rocket.xml``).  OpenRocket stores lengths in SI metres,
 so ``rootchord``, ``tipchord``, ``sweeplength``, ``height`` (the semispan) and
 ``thickness`` are read directly.
+
+Freeform fin sets store their planform as ``finpoints``.  These are reduced
+to an equivalent trapezoid (root chord, tip chord, semispan, and leading-edge
+sweep) so the existing trapezoid-based flutter solver can analyse them.
 """
 
 from __future__ import annotations
@@ -56,6 +60,62 @@ def _element_name(elem):
     return name or None
 
 
+def _freeform_points(finset):
+    """Return the ``(x, y)`` planform points from a freeform fin set."""
+    finpoints = None
+    for child in finset:
+        if child.tag.split("}")[-1].lower() == "finpoints":
+            finpoints = child
+            break
+    if finpoints is None:
+        return []
+    points = []
+    for point in finpoints.iter():
+        if point.tag.split("}")[-1].lower() != "point":
+            continue
+        try:
+            points.append((
+                float(point.attrib["x"]),
+                float(point.attrib["y"]),
+            ))
+        except (KeyError, ValueError):
+            continue
+    return points
+
+
+def _freeform_equivalent(points):
+    """Reduce a freeform fin polygon to an equivalent trapezoid.
+
+    ``x`` runs along the chord and ``y`` is the semispan.  The root and tip
+    stations are the extreme spanwise points; their chord extents give
+    ``cr``/``ct`` and the leading-edge offset gives ``sweep``.
+    """
+    if len(points) < 3:
+        return None
+    ys = [point[1] for point in points]
+    y_min, y_max = min(ys), max(ys)
+    span = y_max - y_min
+    if span <= 1e-9:
+        return None
+    tolerance = max(1e-9, 1e-6 * span)
+    root_x = [
+        point[0] for point in points
+        if abs(point[1] - y_min) <= tolerance
+    ]
+    tip_x = [
+        point[0] for point in points
+        if abs(point[1] - y_max) <= tolerance
+    ]
+    if not root_x or not tip_x:
+        return None
+    return {
+        "cr": max(root_x) - min(root_x),
+        "ct": max(tip_x) - min(tip_x),
+        "span": span,
+        "sweep": min(tip_x) - min(root_x),
+    }
+
+
 def load_fin_geometries(ork_path):
     """Return one dict per fin set found in the OpenRocket design.
 
@@ -63,6 +123,10 @@ def load_fin_geometries(ork_path):
     ``sweep``, ``thickness`` (all in metres) and ``material_name`` (or
     ``None``).  ``span`` is OpenRocket's fin ``height`` (the semispan),
     matching the convention used by the RamSTARS fin flutter adapter.
+
+    OpenRocket freeform fin sets are reduced to an equivalent trapezoid from
+    their ``finpoints`` polygon.  The returned dict also carries
+    ``shape="freeform"`` and the original ``points`` list.
     """
     root = ET.fromstring(_read_xml(ork_path))
     results = []
@@ -96,6 +160,28 @@ def load_fin_geometries(ork_path):
             )
         if elem.findtext("thickness"):
             fin["thickness"] = _auto_float(elem.findtext("thickness"), fin["thickness"])
+
+        finpoints = _freeform_points(elem)
+        is_freeform = (
+            "freeform" in elem.tag.lower()
+            or (
+                bool(finpoints)
+                and not elem.findtext("rootchord")
+                and not elem.findtext("tipchord")
+            )
+        )
+        if is_freeform:
+            equivalent = _freeform_equivalent(finpoints)
+            if equivalent is None:
+                # A freeform fin without a usable polygon cannot be reduced
+                # to the trapezoid the flutter solver expects.
+                continue
+            fin.update(equivalent)
+            fin["shape"] = "freeform"
+            fin["points"] = finpoints
+        else:
+            fin["shape"] = "trapezoid"
+
         fin["material_name"] = _material_name(elem)
         results.append(fin)
     return results

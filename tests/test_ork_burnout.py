@@ -15,6 +15,7 @@ if CORE not in sys.path:
 
 from fluttershy_python.ork_import import (  # noqa: E402
     list_openrocket_simulations,
+    load_fin_geometry,
     load_fin_geometries,
     load_openrocket_burnout,
 )
@@ -89,6 +90,26 @@ MULTI_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+FREEFORM_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<rocket>
+  <finsets>
+    <freeformfinset>
+      <name>Freeform fins</name>
+      <fincount>3</fincount>
+      <finpoints>
+        <point x="0.00" y="0.00"/>
+        <point x="0.20" y="0.00"/>
+        <point x="0.28" y="0.12"/>
+        <point x="0.23" y="0.12"/>
+      </finpoints>
+      <thickness>0.004</thickness>
+      <material>Carbon fiber</material>
+    </freeformfinset>
+  </finsets>
+</rocket>
+"""
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "test.ork")
@@ -117,6 +138,24 @@ def main():
         assert selected["simulation_name"] == "Flight B"
         assert abs(selected["burnout_altitude_m"] - 2000.0) < 1e-9
         assert abs(selected["max_velocity_mps"] - 450.0) < 1e-9
+
+        freeform_path = os.path.join(tmp, "freeform.ork")
+        with zipfile.ZipFile(freeform_path, "w") as archive:
+            archive.writestr("rocket.ork", FREEFORM_XML)
+        freeform = load_fin_geometries(freeform_path)
+        assert len(freeform) == 1
+        fin = freeform[0]
+        assert fin["name"] == "Freeform fins"
+        assert fin["shape"] == "freeform"
+        assert fin["fin_count"] == 3
+        assert abs(fin["cr"] - 0.20) < 1e-9
+        assert abs(fin["ct"] - 0.05) < 1e-9
+        assert abs(fin["span"] - 0.12) < 1e-9
+        assert abs(fin["sweep"] - 0.23) < 1e-9
+        assert abs(fin["thickness"] - 0.004) < 1e-9
+        assert len(fin["points"]) == 4
+        assert fin["material_name"] == "Carbon fiber"
+        assert load_fin_geometry(freeform_path)["shape"] == "freeform"
     print("OpenRocket burnout/simulation selection: OK")
 
 

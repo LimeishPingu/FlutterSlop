@@ -13,7 +13,11 @@ CORE = os.path.join(ROOT, "core")
 if CORE not in sys.path:
     sys.path.insert(0, CORE)
 
-from fluttershy_python.ork_import import load_openrocket_burnout  # noqa: E402
+from fluttershy_python.ork_import import (  # noqa: E402
+    list_openrocket_simulations,
+    load_fin_geometries,
+    load_openrocket_burnout,
+)
 
 XML = """<?xml version="1.0" encoding="UTF-8"?>
 <rocket>
@@ -37,6 +41,54 @@ XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+MULTI_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<rocket>
+  <finsets>
+    <finset>
+      <name>Main fins</name>
+      <fincount>4</fincount>
+      <rootchord>0.20</rootchord>
+      <tipchord>0.05</tipchord>
+      <height>0.10</height>
+      <sweeplength>0.08</sweeplength>
+      <thickness>0.004</thickness>
+    </finset>
+    <finset>
+      <name>Canard fins</name>
+      <fincount>3</fincount>
+      <rootchord>0.08</rootchord>
+      <tipchord>0.03</tipchord>
+      <height>0.04</height>
+      <sweeplength>0.03</sweeplength>
+      <thickness>0.002</thickness>
+    </finset>
+  </finsets>
+  <simulations>
+    <simulation status="uptodate">
+      <name>Flight A</name>
+      <events><event type="burnout" time="2.0"/></events>
+      <flightdata>
+        <databranch name="Sustainer" types="Time,Altitude,Mach number,Total velocity">
+          <datapoint>0,0,0,0</datapoint>
+          <datapoint>2,1000,1.2,300</datapoint>
+        </databranch>
+      </flightdata>
+    </simulation>
+    <simulation status="uptodate">
+      <name>Flight B</name>
+      <events><event type="burnout" time="3.0"/></events>
+      <flightdata>
+        <databranch name="Sustainer" types="Time,Altitude,Mach number,Total velocity">
+          <datapoint>0,0,0,0</datapoint>
+          <datapoint>3,2000,1.5,450</datapoint>
+        </databranch>
+      </flightdata>
+    </simulation>
+  </simulations>
+</rocket>
+"""
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "test.ork")
@@ -49,7 +101,23 @@ def main():
         assert abs(data["apogee_m"] - 1500.0) < 1e-9
         assert abs(data["max_mach"] - 1.2) < 1e-9
         assert abs(data["max_velocity_mps"] - 300.0) < 1e-9
-    print("OpenRocket burnout extraction: OK")
+
+        multi_path = os.path.join(tmp, "multi.ork")
+        with zipfile.ZipFile(multi_path, "w") as archive:
+            archive.writestr("rocket.ork", MULTI_XML)
+        fins = load_fin_geometries(multi_path)
+        assert [f["name"] for f in fins] == ["Main fins", "Canard fins"]
+        assert fins[0]["fin_count"] == 4
+        assert fins[1]["fin_count"] == 3
+        sims = list_openrocket_simulations(multi_path)
+        assert [s["name"] for s in sims] == ["Flight A", "Flight B"]
+        selected = load_openrocket_burnout(multi_path, simulation_index=1)
+        assert selected is not None
+        assert selected["simulation_index"] == 1
+        assert selected["simulation_name"] == "Flight B"
+        assert abs(selected["burnout_altitude_m"] - 2000.0) < 1e-9
+        assert abs(selected["max_velocity_mps"] - 450.0) < 1e-9
+    print("OpenRocket burnout/simulation selection: OK")
 
 
 if __name__ == "__main__":

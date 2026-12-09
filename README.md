@@ -15,6 +15,7 @@ desktop GUI.
 - Simplified GUI with max velocity, burnout altitude, and launch elevation
 - Linear velocity ramp from 0 AGL to burnout altitude
 - OpenRocket `.ork` geometry, material, and packaged-flight burnout import
+  with popup selection when multiple fin sets or simulation results are present
 - Metric/imperial unit toggle for flight values, fin dimensions, and material
   properties
 - Light/dark interface theme toggle

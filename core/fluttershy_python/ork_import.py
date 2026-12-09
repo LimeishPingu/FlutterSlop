@@ -50,13 +50,19 @@ def _material_name(finset):
     return None
 
 
+def _element_name(elem):
+    """Best-effort display name for an OpenRocket component/simulation."""
+    name = (elem.findtext("name") or elem.attrib.get("name") or "").strip()
+    return name or None
+
+
 def load_fin_geometries(ork_path):
     """Return one dict per fin set found in the OpenRocket design.
 
-    Each dict contains ``fin_count``, ``cr``, ``ct``, ``span``, ``sweep``,
-    ``thickness`` (all in metres) and ``material_name`` (or ``None``).
-    ``span`` is OpenRocket's fin ``height`` (the semispan), matching the
-    convention used by the RamSTARS fin flutter adapter.
+    Each dict contains ``name``, ``fin_count``, ``cr``, ``ct``, ``span``,
+    ``sweep``, ``thickness`` (all in metres) and ``material_name`` (or
+    ``None``).  ``span`` is OpenRocket's fin ``height`` (the semispan),
+    matching the convention used by the RamSTARS fin flutter adapter.
     """
     root = ET.fromstring(_read_xml(ork_path))
     results = []
@@ -64,6 +70,7 @@ def load_fin_geometries(ork_path):
         if not elem.tag.lower().endswith("finset"):
             continue
         fin = {
+            "name": _element_name(elem),
             "fin_count": 4,
             "cr": 0.15,
             "ct": 0.05,
@@ -116,41 +123,104 @@ def _parse_float(value, default=float("nan")):
         return default
 
 
-def load_openrocket_burnout(ork_path):
-    """Read the packaged OpenRocket simulation's burnout condition.
+def _all_simulations(root):
+    return [
+        elem for elem in root.iter() if _local_tag(elem) == "simulation"
+    ]
 
-    OpenRocket stores its last simulation in the ``.ork`` ZIP as
+
+def _simulation_data(sim):
+    return next(
+        (elem for elem in sim.iter() if _local_tag(elem) == "flightdata"),
+        None,
+    )
+
+
+def _simulation_branch(sim):
+    flightdata = _simulation_data(sim)
+    if flightdata is None:
+        return None
+    return next(
+        (elem for elem in flightdata.iter() if _local_tag(elem) == "databranch"),
+        None,
+    )
+
+
+def _simulation_label(sim, index):
+    return _element_name(sim) or f"Simulation {index + 1}"
+
+
+def list_openrocket_simulations(ork_path):
+    """Return simulations that contain packaged flight data.
+
+    Each item has ``index`` (position in the OpenRocket simulation list),
+    ``name``, ``status``, ``branch_name``, and ``has_burnout``.  The GUI uses
+    the list to prompt when more than one result is available.
+    """
+    root = ET.fromstring(_read_xml(ork_path))
+    results = []
+    for index, sim in enumerate(_all_simulations(root)):
+        branch = _simulation_branch(sim)
+        if branch is None:
+            continue
+        has_burnout = any(
+            _local_tag(event) == "event"
+            and str(event.attrib.get("type", "")).lower() == "burnout"
+            for event in sim.iter()
+        )
+        results.append({
+            "index": index,
+            "name": _simulation_label(sim, index),
+            "status": sim.attrib.get("status", ""),
+            "branch_name": branch.attrib.get("name", ""),
+            "has_burnout": has_burnout,
+        })
+    return results
+
+
+def load_openrocket_burnout(ork_path, simulation_index=None):
+    """Read a packaged OpenRocket simulation's burnout condition.
+
+    OpenRocket stores simulations in the ``.ork`` ZIP as
     ``<simulations><simulation>`` with ``<event type="burnout">`` and a
     ``<flightdata>`` table.  This returns the burnout time, AGL altitude,
     apogee, and max Mach when those are available.
 
+    ``simulation_index`` selects the simulation by its position in the
+    OpenRocket simulation list.  When omitted, the original behaviour is
+    retained: the first up-to-date simulation with flight data is used.
+
     Returns ``None`` when the file has no packaged flight data.
     """
     root = ET.fromstring(_read_xml(ork_path))
-
-    simulations = [
-        elem for elem in root.iter() if _local_tag(elem) == "simulation"
-    ]
+    simulations = _all_simulations(root)
     if not simulations:
         return None
 
-    def simulation_data(sim):
-        return next(
-            (elem for elem in sim.iter() if _local_tag(elem) == "flightdata"),
-            None,
+    if simulation_index is not None:
+        if simulation_index < 0 or simulation_index >= len(simulations):
+            return None
+        selected = simulations[simulation_index]
+        if _simulation_data(selected) is None:
+            return None
+        selected_index = simulation_index
+    else:
+        selected = next(
+            (
+                sim for sim in simulations
+                if str(sim.attrib.get("status", "")).lower() == "uptodate"
+                and _simulation_data(sim) is not None
+            ),
+            next(
+                (sim for sim in simulations if _simulation_data(sim) is not None),
+                None,
+            ),
         )
+        if selected is None:
+            return None
+        selected_index = simulations.index(selected)
 
-    selected = next(
-        (
-            sim for sim in simulations
-            if str(sim.attrib.get("status", "")).lower() == "uptodate"
-            and simulation_data(sim) is not None
-        ),
-        next((sim for sim in simulations if simulation_data(sim) is not None), None),
-    )
-    if selected is None:
-        return None
-    flightdata = simulation_data(selected)
+    flightdata = _simulation_data(selected)
     branch = next(
         (elem for elem in flightdata.iter() if _local_tag(elem) == "databranch"),
         None,
@@ -238,4 +308,6 @@ def load_openrocket_burnout(ork_path):
             float(max(finite_velocities)) if finite_velocities else None
         ),
         "branch_name": branch.attrib.get("name", ""),
+        "simulation_index": selected_index,
+        "simulation_name": _simulation_label(selected, selected_index),
     }

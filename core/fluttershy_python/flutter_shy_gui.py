@@ -62,7 +62,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QGroupBox, QLabel, QDoubleSpinBox, QSpinBox, QComboBox,
     QPushButton, QMessageBox, QScrollArea, QSplitter, QFileDialog,
-    QCheckBox, QSizePolicy,
+    QInputDialog, QCheckBox, QSizePolicy,
 )
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
@@ -76,7 +76,9 @@ from flutter_adapter import (
 )
 from fluttershy_python import atmos
 from fluttershy_python.ork_import import (
-    load_fin_geometry, load_openrocket_burnout,
+    list_openrocket_simulations,
+    load_fin_geometries,
+    load_openrocket_burnout,
 )
 
 
@@ -103,6 +105,8 @@ class FlutterShyGUI(QMainWindow):
         self._ork_burnout_m = None
         self._ork_burnout_time_s = None
         self._ork_filename = None
+        self._ork_fin_name = None
+        self._ork_simulation_name = None
         self._system_dark = (
             self.palette().color(QPalette.ColorRole.Window).lightness()
             < 128
@@ -870,8 +874,11 @@ class FlutterShyGUI(QMainWindow):
         if self._ork_burnout_m is None:
             return
         altitude_display = self._alt_to_display(self._ork_burnout_m)
+        source = "OpenRocket burnout"
+        if self._ork_simulation_name:
+            source += f" ({self._ork_simulation_name})"
         self.ork_burnout_info.setText(
-            f"OpenRocket burnout: {altitude_display:,.0f} "
+            f"{source}: {altitude_display:,.0f} "
             f"{self._length_unit} AGL at t = "
             f"{self._ork_burnout_time_s:.2f} s; "
             f"max altitude set to burnout altitude."
@@ -1053,17 +1060,76 @@ class FlutterShyGUI(QMainWindow):
             self.simple_ork_info.setText("No OpenRocket file loaded")
             return
         unit = self._fin_length_unit
+        source = self._ork_filename
+        if self._ork_fin_name:
+            source += f" — {self._ork_fin_name}"
         self.ork_info.setText(
-            f"{self._ork_filename} — "
+            f"{source} — "
             f"cr {self.cr.value():.4f} {unit} · "
             f"span {self.span.value():.4f} {unit} · "
             f"t {self.thickness.value():.4f} {unit}"
         )
         self.simple_ork_info.setText(
-            f"{self._ork_filename} — "
+            f"{source} — "
             f"span {self.span.value():.4f} {unit} · "
             f"t {self.thickness.value():.4f} {unit}"
         )
+
+    def _select_ork_fin_set(self, fins):
+        if len(fins) == 1:
+            return fins[0]
+        labels = []
+        for i, fin in enumerate(fins):
+            name = fin.get("name") or f"Fin set {i + 1}"
+            span = self._fin_length_to_display(float(fin["span"]))
+            labels.append(
+                f"{i + 1}: {name} — span {span:.3f} "
+                f"{self._fin_length_unit}, "
+                f"{int(fin['fin_count'])} fins"
+            )
+        selected, ok = QInputDialog.getItem(
+            self,
+            "Select fin set",
+            "This OpenRocket file contains multiple fin sets.\n"
+            "Select the fin set to analyse:",
+            labels,
+            0,
+            False,
+        )
+        if not ok:
+            return None
+        return fins[labels.index(selected)]
+
+    def _select_ork_simulation(self, simulations):
+        if not simulations:
+            return None, None
+        if len(simulations) == 1:
+            sim = simulations[0]
+            return sim["index"], sim["name"]
+        labels = []
+        for sim in simulations:
+            status = sim.get("status") or "unknown"
+            detail = (
+                "burnout data" if sim.get("has_burnout")
+                else "no burnout event"
+            )
+            labels.append(
+                f"{sim['index'] + 1}: {sim['name']} "
+                f"({status}; {detail})"
+            )
+        selected, ok = QInputDialog.getItem(
+            self,
+            "Select simulation",
+            "This OpenRocket file contains multiple simulation results.\n"
+            "Select the simulation result to use:",
+            labels,
+            0,
+            False,
+        )
+        if not ok:
+            return None
+        sim = simulations[labels.index(selected)]
+        return sim["index"], sim["name"]
 
     def _load_ork(self):
         path, _filter = QFileDialog.getOpenFileName(
@@ -1073,10 +1139,25 @@ class FlutterShyGUI(QMainWindow):
         if not path:
             return
         try:
-            fin = load_fin_geometry(path)
+            fins = load_fin_geometries(path)
+            if not fins:
+                raise ValueError(f"No fin sets found in {path}")
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Import error", str(exc))
             return
+
+        fin = self._select_ork_fin_set(fins)
+        if fin is None:
+            return
+
+        try:
+            simulations = list_openrocket_simulations(path)
+        except Exception:
+            simulations = []
+        sim_choice = self._select_ork_simulation(simulations)
+        if sim_choice is None:
+            return
+        simulation_index, simulation_name = sim_choice
 
         self.cr.setValue(self._fin_length_to_display(float(fin["cr"])))
         self.ct.setValue(self._fin_length_to_display(float(fin["ct"])))
@@ -1092,11 +1173,15 @@ class FlutterShyGUI(QMainWindow):
             self.material.setCurrentIndex(list(DEFAULT_MATERIALS).index(mkey))
 
         self._ork_filename = os.path.basename(path)
+        self._ork_fin_name = fin.get("name")
+        self._ork_simulation_name = simulation_name
         self._update_ork_info_text()
         self._ork_burnout_m = None
         self._ork_burnout_time_s = None
         try:
-            burnout = load_openrocket_burnout(path)
+            burnout = load_openrocket_burnout(
+                path, simulation_index=simulation_index
+            )
         except Exception as exc:  # noqa: BLE001
             burnout = None
             self.ork_burnout_info.setText(
